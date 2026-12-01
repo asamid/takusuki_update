@@ -1,9 +1,9 @@
 META	bundle_version	2
-META	generated_at	2026-11-18T00:00:00+00:00
-META	minimum_updater_version	5.1.2
-META	release_id	5.1.2
-META	compatibility_reference_version	2026.11.0
-META	compatibility_reference_commit	dd7b4905d715d2587fa2f2cb6a88ecac8878ef0d
+META	generated_at	2026-12-01T00:00:00+00:00
+META	minimum_updater_version	5.1.3
+META	release_id	5.1.3
+META	compatibility_reference_version	2026.11.1
+META	compatibility_reference_commit	f14aeee1bdb6a97e8f5d1ff3ecfb570cc5ad608c
 FILE	assets/unknown.png	ac918e92451687bac2c17a139eb2528fd450c2b4dfcc169caae7442d88889c0f	875
 FILE	assets/unknown.png.sha256	395f2f979ef07ae9e28bea04a5b02f915f241dfde233285bcefc1a840d2619f5	78
 FILE	misskey-patches/001-max-note-text-length.patch	981b736023ee3f9c55d30a2bd595c0f557d913840debf14e987db6d8ddbb81e8	472
@@ -12,5 +12,6 @@ FILE	misskey-patches/020-gallery-file-limit-256.patch	540962dc92bdd951e73be7ac4c
 FILE	misskey-patches/030-note-blocked-host-query-optimization.patch	40d159eff88bf69d8719d8215f0b69d3371658912f6d944bd8f6b135dae8086f	5526
 FILE	misskey-patches/040-avatar-decoration-category-sort.patch	2a2572968c0f809ed8490e40c1788e23e7fb71667012ff41c212619596471f35	4433
 FILE	misskey-patches/040-upstream-snapshots.txt	11709060b1e151d6b67f969f554762b9b5ffe9a921d717f3de28b23f7974be96	71
-FILE	misskey-patches/patch-manifest.tsv	bede0f27b85135dc328610436ff9b6cb4fb427f3af17951644266e81d16b76a7	1479
-FILE	misskey-patches/series	4182624932574700ee8322e5c824780f84599dd57aee6cacafbab53134ab3357	200
+FILE	misskey-patches/050-object-storage-consistency.patch	b85f080e53be180d23ac69e3f2e9d4db2465841d2acbd19336dd5bdeb800834c	11894
+FILE	misskey-patches/patch-manifest.tsv	e4de02e8db71b90d5181607f68f8d2ef4c928b35c035c2da7ddc69b75c23c49a	1779
+FILE	misskey-patches/series	023d83a021524a1d7f7aebfdd47701c37267a05b33dbc31c7b65273a31a009ad	237
