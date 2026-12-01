@@ -7,12 +7,16 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/takusuki-040-state.XXXXXXXX")
 trap 'git -C "$MISSKEY_DIR" worktree remove --force "$tmp/official" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 PATCH_DIR="$tmp/patches"
 cp -r "$ROOT/bundle/takusuki-update3-bundle/misskey-patches" "$PATCH_DIR"
+# Exercise the original 040 retirement behavior with an explicit legacy bundle.
+sed -i '/^050-object-storage-consistency[.]patch$/d' "$PATCH_DIR/series"
+sed -i '/^050[[:space:]]/d' "$PATCH_DIR/patch-manifest.tsv"
 PATCH_ONLY=1 UPDATE_FLAVOR=patched TARGET_PATCH_COUNT=0
 TEMPORARY_PATCH='040-avatar-decoration-category-sort.patch'
+STORAGE_PATCH='050-object-storage-consistency.patch'
 MISSKEY_USER=$(id -un) MISSKEY_GROUP=$(id -gn)
 SERIES_FILE="$PATCH_DIR/series"
 MANIFEST_FILE="$PATCH_DIR/patch-manifest.tsv"
-UPDATER_VERSION=5.1.2 BUNDLE_RELEASE_ID=5.1.2
+UPDATER_VERSION=5.1.3 BUNDLE_RELEASE_ID=5.1.2
 ASSET_ACTUAL=$(sha256sum "$ROOT/bundle/takusuki-update3-bundle/assets/unknown.png")
 ASSET_ACTUAL=${ASSET_ACTUAL%% *}
 

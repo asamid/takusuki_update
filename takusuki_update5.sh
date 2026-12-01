@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Purpose: Interactive and non-interactive, reproducible, fail-closed Misskey operations.
 # Author: asami / Takusuki operations (implementation prepared with Codex)
-# Version: 5.1.2
+# Version: 5.1.3
 # Changelog: v5.1 adds Node.js engine enforcement and version-aware systemd
 # startup management for Misskey 2026.11.0 and later.
 # Safety design: preflight and patch checks run before downtime; required failures stop the update.
-# Patch/asset source: verified bundle downloaded from labo.takusuki.com.
+# Patch/asset source: verified bundle from the versioned GitHub release.
 # Expected environment: systemd deployment, official misskey-dev/misskey Git remote, Node/Corepack/pnpm.
 
 set -Eeuo pipefail
 umask 077
 
-readonly UPDATER_VERSION='5.1.2'
+readonly UPDATER_VERSION='5.1.3'
 readonly START_MJS_VERSION='2026.11.0'
 readonly DEFAULT_BUNDLE_URL="https://github.com/asamid/takusuki_update/releases/download/v${UPDATER_VERSION}/takusuki-update5-bundle.zip"
 readonly DEFAULT_BUNDLE_SHA_URL="${DEFAULT_BUNDLE_URL}.sha256"
@@ -1373,6 +1373,7 @@ esac
 declare -A PATCH_ID PATCH_DESCRIPTION PATCH_REQUIRED PATCH_INTRODUCED PATCH_UPSTREAM PATCH_SHA PATCH_ADDED
 declare -a SERIES
 readonly TEMPORARY_PATCH=040-avatar-decoration-category-sort.patch
+readonly STORAGE_PATCH=050-object-storage-consistency.patch
 TEMPORARY_PRESENT=0
 declare -a PATCH_MANAGED_PATHS
 
@@ -1411,8 +1412,8 @@ load_patch_metadata() {
 		[[ "$actual" == "${PATCH_SHA[$patch]}" ]] || fail "patch SHA256 mismatch: $patch"
 		if [[ "$patch" == "$TEMPORARY_PATCH" ]]; then
 			if [[ "${PATCH_ID[$patch]}" != 040 || "${PATCH_REQUIRED[$patch]}" != temporary ]] \
-				|| (( index != ${#SERIES[@]} - 1 )); then
-				fail 'temporary patch must be the final series entry'
+				|| { (( index != ${#SERIES[@]} - 1 )) && [[ "${SERIES[index + 1]}" != "$STORAGE_PATCH" ]]; }; then
+				fail 'unexpected temporary patch order'
 			fi
 			case "${PATCH_UPSTREAM[$patch]}" in pending-upstream|retired) ;; *) fail 'unknown 040 upstream status' ;; esac
 			[[ -r "$PATCH_DIR/040-upstream-snapshots.txt" ]] || fail '040 snapshot allowlist missing'
@@ -1423,7 +1424,8 @@ load_patch_metadata() {
 	done
 	(( ${#seen[@]} == ${#PATCH_ID[@]} )) || fail 'patch manifest and series inventories differ'
 	if [[ "$BUNDLE_RELEASE_ID" == "$UPDATER_VERSION" ]]; then
-		(( TEMPORARY_PRESENT == 1 && ${#SERIES[@]} == 5 )) || fail 'expected all five patch definitions'
+		(( TEMPORARY_PRESENT == 1 && ${#SERIES[@]} == 6 )) || fail 'expected six patch definitions'
+		[[ "${SERIES[4]}" == "$TEMPORARY_PATCH" && "${SERIES[5]}" == "$STORAGE_PATCH" ]] || fail 'unexpected final patch order'
 	fi
 }
 
@@ -1509,6 +1511,7 @@ classify_current_source() {
 		3) SOURCE_STATE='001-010-020-applied' ;;
 		4) SOURCE_STATE='001-010-020-030-applied' ;;
 		5) SOURCE_STATE='001-010-020-030-040-applied' ;;
+		6) SOURCE_STATE='001-010-020-030-040-050-applied' ;;
 		*) SOURCE_STATE="supported-prefix-${match}-applied" ;;
 	esac
 	printf 'Source state: %s (%d/%d patches, base=%s via %s)\n' \
@@ -1643,6 +1646,7 @@ check_patch_series() {
 				"${PATCH_INTRODUCED[$patch]}" "${PATCH_UPSTREAM[$patch]}"
 			if [[ "$patch" == "$TEMPORARY_PATCH" ]]; then
 				if avatar_sort_is_upstream "$TMP_WORKTREE/tree" "$TARGET_COMMIT"; then
+					[[ -z "${PATCH_ID[$STORAGE_PATCH]:-}" ]] || fail '040 is upstream-equivalent. Review the bundle order before applying 050.'
 					printf '040 UPSTREAM_EQUIVALENT: reviewed official frontend snapshot; skipping patch.\n'
 					continue
 				fi
@@ -1650,6 +1654,10 @@ check_patch_series() {
 					printf '040 CONFLICT: retired patch requires a reviewed upstream snapshot.\n' >&2
 					exit 20
 				fi
+			fi
+			if [[ "$patch" == "$STORAGE_PATCH" ]] \
+				&& as_misskey git -C "$TMP_WORKTREE/tree" apply --reverse --check "$PATCH_DIR/$patch" >/dev/null 2>&1; then
+				fail '050 is already present in upstream. Review before retiring the patch.'
 			fi
 			if ! as_misskey git -C "$TMP_WORKTREE/tree" apply --check --whitespace=error-all "$PATCH_DIR/$patch"; then
 				printf 'PATCH COMPATIBILITY FAILURE (CONFLICT): %s\n' "$patch" >&2

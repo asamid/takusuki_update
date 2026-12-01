@@ -5,7 +5,7 @@ umask 022
 ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd -P)"
 readonly ROOT
 readonly SOURCE="$ROOT/bundle/takusuki-update3-bundle"
-readonly EXPECTED_SHA256='839ecfba5181dfa700481e0de2092ecf97f616d09e1e9568880380fd44c19eda'
+readonly EXPECTED_SHA256='8dbdcd8e20823dcdcc149405162ebb78245abb26656ebac7c6c34a605537bded'
 readonly OUTPUT_DIR="${1:-$ROOT/dist}"
 
 [[ -d "$SOURCE" ]] || { printf 'Missing bundle source: %s\n' "$SOURCE" >&2; exit 1; }
@@ -50,10 +50,10 @@ for line_no, line in enumerate(manifest.read_text(encoding='utf-8').splitlines()
 
 if (
     meta.get('bundle_version') != '2'
-    or meta.get('minimum_updater_version') != '5.1.2'
-    or meta.get('release_id') != '5.1.2'
-    or meta.get('compatibility_reference_version') != '2026.11.0'
-    or meta.get('compatibility_reference_commit') != 'dd7b4905d715d2587fa2f2cb6a88ecac8878ef0d'
+    or meta.get('minimum_updater_version') != '5.1.3'
+    or meta.get('release_id') != '5.1.3'
+    or meta.get('compatibility_reference_version') != '2026.11.1'
+    or meta.get('compatibility_reference_commit') != 'f14aeee1bdb6a97e8f5d1ff3ecfb570cc5ad608c'
 ):
     raise SystemExit('unsupported bundle metadata')
 actual = {

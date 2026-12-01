@@ -22,6 +22,9 @@ bundle/
         ├── 010-exp003-federation-chart-blocked-host.patch
         ├── 020-gallery-file-limit-256.patch
         ├── 030-note-blocked-host-query-optimization.patch
+        ├── 040-avatar-decoration-category-sort.patch
+        ├── 040-upstream-snapshots.txt
+        ├── 050-object-storage-consistency.patch
         ├── patch-manifest.tsv
         └── series
 ```
@@ -36,6 +39,9 @@ bundle/
 - `030-note-blocked-host-query-optimization.patch`: Note検索/TLでblocked hostを
   DNS suffix等値照合し、巨大なspread parameter SQLを回避
 
+- `040-avatar-decoration-category-sort.patch` はアバターデコレーションのカテゴリ表示順を整えます。
+- `050-object-storage-consistency.patch` はDriveのS3書き込み後にオブジェクトとDB登録を照合します。
+
 020は次の双方を変更します。
 
 - `packages/backend/src/server/api/endpoints/gallery/posts/create.ts`
@@ -46,14 +52,14 @@ same-version deploymentとして適用済みです。
 
 ## Release identity
 
-Release IDとMisskey versionは分離しています。5.1.2 format 2 bundleは対象を拒否する固定値ではなく、
+Release IDとMisskey versionは分離しています。5.1.3 format 2 bundleは対象を拒否する固定値ではなく、
 深い互換性証拠が存在する参照version/commitを記録します。
 
 ```text
-release_id: 5.1.2
-compatibility_reference_version: 2026.11.0
-compatibility_reference_commit: dd7b4905d715d2587fa2f2cb6a88ecac8878ef0d
-bundle_sha256: 0fb0d5ca3338bf485ace28f6cf55f0edf1b233de1308a3216a62a8c48c003748
+release_id: 5.1.3
+compatibility_reference_version: 2026.11.1
+compatibility_reference_commit: f14aeee1bdb6a97e8f5d1ff3ecfb570cc5ad608c
+bundle_sha256: 8dbdcd8e20823dcdcc149405162ebb78245abb26656ebac7c6c34a605537bded
 ```
 異なる公式tagにもpatch適用を試せますが、参照version外は未検証targetとして記録されます。
 

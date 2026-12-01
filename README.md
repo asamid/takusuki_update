@@ -3,18 +3,18 @@
 Takusuki Updateは、Ubuntu/systemdの通常インストール版Misskeyへ卓すきー管理patchを
 fail-closedで適用するupdaterです。Docker/Kubernetes版は対象外です。
 
-## 正式配布版 5.1.2
+## 正式配布版 5.1.3
 
 | 項目 | 値 |
 | --- | --- |
-| Updater / bundle release | `5.1.2` |
-| 互換性参照Misskey | `2026.11.0` / `dd7b4905d715d2587fa2f2cb6a88ecac8878ef0d` |
-| 2026.11.0 patch適用検査 | `PASS`（001/010/020/030/040） |
+| Updater / bundle release | `5.1.3` |
+| 互換性参照Misskey | `2026.11.1` / `f14aeee1bdb6a97e8f5d1ff3ecfb570cc5ad608c` |
+| 2026.11.1 patch適用検査 | `PASS`（001/010/020/030/040/050） |
 | 対応OS | Ubuntu amd64 / arm64、systemd、通常インストール |
 | DB schema追加 | なし |
 
 bundleの参照version/commitは、その組み合わせで得た検証証拠を示す参考情報です。v5は異なる
-公式stable tagであることだけを理由に拒否せず、5 patchの厳密な順次適用を事前検査します。
+公式stable tagであることだけを理由に拒否せず、6 patchの厳密な順次適用を事前検査します。
 適用成功やbuild成功を、機能互換性の事前検証済みとは表示しません。
 
 ## 管理patch
@@ -29,6 +29,7 @@ bundleの参照version/commitは、その組み合わせで得た検証証拠を
 | 3 | `020` | Gallery添付上限を32から256へ拡張 |
 | 4 | `030` | Note検索/TLのblocked-host照合をDNS suffix等値照合へ最適化 |
 | 5 | `040` | [Misskey #18111](https://github.com/misskey-dev/misskey/issues/18111)：管理画面とユーザー設定でアバターデコレーションをカテゴリ名順に表示 |
+| 6 | `050` | DriveオブジェクトのPUT・照合・補償処理とDB登録の整合性を改善 |
 
 030はliteral domainを等値照合し、wildcard規則だけ`ILIKE`を維持します。010は
 FederationChart専用、030はNote検索/TL経路用で、別のquery pathを改善します。030はDB schema、
@@ -49,23 +50,23 @@ bundleはsidecar SHA-256、ZIP path/type、manifest inventory、各patch/asset�
 
 ## 導入
 
-Production作業ではmoving URLではなく固定Release URLを使ってください。
+バージョン固定のGitHub Releaseから4点を取得し、updaterとbundleの双方を検証します。
 
 ```bash
 install_dir=$(mktemp -d)
 cd "$install_dir"
-base=https://github.com/asamid/takusuki_update/releases/download/v5.1.2
+base=https://github.com/asamid/takusuki_update/releases/download/v5.1.3
 curl --proto '=https' --tlsv1.2 -fLO "$base/takusuki_update5.sh"
 curl --proto '=https' --tlsv1.2 -fLO "$base/takusuki_update5.sh.sha256"
 curl --proto '=https' --tlsv1.2 -fLO "$base/takusuki-update5-bundle.zip"
 curl --proto '=https' --tlsv1.2 -fLO "$base/takusuki-update5-bundle.zip.sha256"
-sha256sum -c takusuki_update5.sh.sha256
-sha256sum -c takusuki-update5-bundle.zip.sha256
+sha256sum -c takusuki_update5.sh.sha256 takusuki-update5-bundle.zip.sha256
 chmod 0755 takusuki_update5.sh
 ```
 
-既定の取得元はGitHubの固定assetです。Webで同じ版を取得する場合は
-`https://labo.takusuki.com/update3/releases/5.1.2/` の公開状況とSHA-256を確認してください。
+Webミラーの固定URLは `https://labo.takusuki.com/update3/releases/5.1.3/` です。
+ローカルで生成する場合は `./scripts/prepare-release-assets.sh ./dist/release` を使用します。
+ローカル検証で `--advanced --bundle-file` と `--bundle-sha-file` に渡すファイルは同一リリースを選んでください。
 
 初回導入では、公式Git checkout、非rootのUbuntu/systemdサービス、`.config/default.yml`、
 対象Misskeyが要求するNode.jsとCorepackを用意してください。既存パッチがなくても導入できます。
@@ -75,16 +76,16 @@ chmod 0755 takusuki_update5.sh
 
 ## Patched更新
 
-引数なしのメニュー1は最新stable、メニュー2はstable tag選択です。どちらも001/010/020/030と、必要な場合は040を
-順番に適用します。CLIの推奨順序:
+引数なしのメニュー1は最新stable、メニュー2はstable tag選択です。5.1.3 bundleは001/010/020/030/040/050の順で検査します。
 
 ```bash
-sudo ./takusuki_update5.sh --tag 2026.11.0 --check-patches
-sudo ./takusuki_update5.sh --tag 2026.11.0 --check
-sudo ./takusuki_update5.sh --tag 2026.11.0 --yes
+bundle_args=(--advanced --bundle-file ./takusuki-update5-bundle.zip
+  --bundle-sha-file ./takusuki-update5-bundle.zip.sha256)
+sudo ./takusuki_update5.sh --tag 2026.11.1 --check-patches "${bundle_args[@]}"
+sudo ./takusuki_update5.sh --tag 2026.11.1 --check "${bundle_args[@]}"
 ```
 
-- `--check-patches`: 公式targetの隔離worktreeで5 patchを順次検査
+- `--check-patches`: 公式targetの隔離worktreeで6 patchを順次検査
 - `--check`: source/runtime/DB/Redisを含むread-only preflight
 - `--yes`: install、build、migration、service、HTTP/APIまで実適用（root必須）
 
@@ -106,6 +107,11 @@ build、migration、service、healthのいずれかが失敗すれば成功扱�
 sudo ./takusuki_update5.sh --stable --yes
 ```
 
+050はDriveのバッチ書き込みを変更します。現在のS3 endpoint、公開base URL、bucket、prefixはMisskeyの
+既存Meta設定を引き継ぎます。対象commitと6パッチが既に一致するとupdaterは `ALREADY APPLIED` で終了します。
+上流へ050と同じ差分が入った場合は逆適用チェックで検出し、同等性レビューまで停止します。
+本番切替前に `--check` と履歴・バックアップの確認を行ってください。自動rollbackの条件とDB変更の扱いは下記の「rollbackとDB backup」節を参照してください。
+
 ## Vanilla更新
 
 メニュー6または次のCLIは、正確な公式tagへ切り替え、独自patchと独自`unknown.png`を適用しません。
@@ -122,7 +128,7 @@ trackedな管理変更は公式状態へ戻しますが、`git clean`は使い�
 ## source状態とFail-Closed
 
 現在HEADが取得済み公式refから到達可能で、tracked差分が既知patch/assetだけであることを確認します。
-現在versionと更新先versionが異なっても、現在HEADをbaseに0〜5本の連続patch prefixを分類できます。
+現在versionと更新先versionが異なっても、現在HEADをbaseに0〜6本の連続patch prefixを分類できます。
 未知のtracked差分・非公式commit・不連続patch状態はservice停止前に拒否します。
 
 install/build/migrateはservice停止後です。失敗時は壊れたserviceを無条件に起動せず、失敗工程、
@@ -171,24 +177,21 @@ branch/commit指定は`--advanced`が必要です。master resetは開発中コ�
 040はフロントエンドのみの暫定パッチです。API、ロール制限、装着・取り外し・編集、DB migrationは変更しません。
 同等修正が本家に入ったら公式コミット上で両画面の動作をレビューし、
 `scripts/avatar-sort-snapshot.sh MISSKEY_GIT OFFICIAL_COMMIT` の出力を
-`040-upstream-snapshots.txt` に追加してください。同じ3ファイルの内容を持つ公式ソースでは040を省略します。
+`040-upstream-snapshots.txt` に追加してください。旧bundleは同じ3ファイルの内容を持つ公式ソースで040を省略します。
 逆適用できるだけでは省略しません。本家修正を確認できず、パッチも適用できない場合は停止します。
 
-未修正版を対応対象から外すときは `patch-manifest.tsv` の040を `retired` に変更してbundleを再生成します。
-廃止後はレビュー済みの本家実装が必須です。040の行とパッチファイルを残すことで、旧チェックアウトの
-識別と履歴からの復元を保ちます。001/010/020/030は引き続き適用します。
+5.1.3で040が上流同等の場合は、連続適用順序をレビューするまで停止します。旧bundleでは以前の040判定を維持します。
+040の廃止を検討するときは、050の適用済み状態と履歴からの復元も検証してください。
 
-## build・検証・公開
+## ビルドと検証
 
 ```bash
 ./scripts/build-bundle.sh
 ./scripts/verify-release.sh
 ./scripts/prepare-release-assets.sh ./dist/release
-sudo ./scripts/publish-web-release.sh ./dist/release /var/www/trpger/labo/update3 5.1.2 4.1.0
 ```
 
-bundle生成はbyte-identicalです。公開scriptはv4.1.0固定領域を保持し、v5固定領域を作成して、
-Linux `renameat2(RENAME_EXCHANGE)`でdirectory tree全体を原子的に切り替えます。
+bundle生成はbyte-identicalです。公開工程では、固定版のSHA-256を照合し、Webミラーの既存固定版を保持します。
 
 対象versionごとの詳細検証は通常更新の必須条件ではありません。公式更新前の任意の深い確認には
 `scripts/check-update-compatibility.sh`を使えます。この結果は通常updaterのpatch適用結果とは別の証拠です。

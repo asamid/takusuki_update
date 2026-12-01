@@ -4,8 +4,8 @@ umask 077
 
 ROOT="$(cd -- "$(dirname -- "$0")/.." && pwd -P)"
 readonly ROOT
-readonly EXPECTED_UPDATER_SHA256='4f1630584854c36666c6c4e29035f44d526d287b3b8e0ea857c2ddc684ab5594'
-readonly EXPECTED_BUNDLE_SHA256='839ecfba5181dfa700481e0de2092ecf97f616d09e1e9568880380fd44c19eda'
+readonly EXPECTED_UPDATER_SHA256='5bde7e08207f820030d336ff48cda459fc1f2f2bad0a49b80fb5ac4349dc5d5f'
+readonly EXPECTED_BUNDLE_SHA256='8dbdcd8e20823dcdcc149405162ebb78245abb26656ebac7c6c34a605537bded'
 BUILD_DIR=$(mktemp -d /tmp/takusuki-update5-verify.XXXXXXXX)
 trap 'rm -rf -- "$BUILD_DIR"' EXIT
 
@@ -19,6 +19,7 @@ command -v shellcheck >/dev/null || {
 }
 
 bash -n "$ROOT/takusuki_update5.sh"
+grep -Fxq "# Version: 5.1.3" "$ROOT/takusuki_update5.sh"
 node --check "$ROOT/scripts/test-blocked-host-transition.mjs"
 node --check "$ROOT/scripts/test-avatar-decoration-sort.mjs"
 shellcheck "$ROOT/takusuki_update5.sh" "$ROOT/scripts/build-bundle.sh" \
@@ -29,7 +30,7 @@ shellcheck "$ROOT/takusuki_update5.sh" "$ROOT/scripts/build-bundle.sh" \
 	"$ROOT/scripts/test-v5.1.2-instances.sh" "$ROOT/scripts/avatar-sort-snapshot.sh" "$0"
 
 "$ROOT/scripts/test-v5.1-runtime.sh"
-"$ROOT/scripts/test-v5.1-target.sh"
+"$ROOT/scripts/test-v5.1-target.sh" "$@"
 
 updater_sha256=$(sha256sum "$ROOT/takusuki_update5.sh" | awk '{print $1}')
 [[ "$updater_sha256" == "$EXPECTED_UPDATER_SHA256" ]] || {

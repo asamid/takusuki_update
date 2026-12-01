@@ -1,0 +1,272 @@
+diff --git a/packages/backend/src/core/DriveService.ts b/packages/backend/src/core/DriveService.ts
+index 0c2db48..af635a4 100644
+--- a/packages/backend/src/core/DriveService.ts
++++ b/packages/backend/src/core/DriveService.ts
+@@ -44,6 +44,8 @@ import { correctFilename } from '@/misc/correct-filename.js';
+ import { isMimeImage } from '@/misc/is-mime-image.js';
+ import { ModerationLogService } from '@/core/ModerationLogService.js';
+ import { UtilityService } from '@/core/UtilityService.js';
++import { saveObjectStorageBatch, storageErrorFields } from './object-storage-batch.js';
++import type { StorageObjectRole } from './object-storage-batch.js';
+ 
+ type AddFileArgs = {
+ 	/** User who wish to add file */
+@@ -152,6 +154,8 @@ export class DriveService {
+ 		const alts = await this.generateAlts(path, type, !file.uri);
+ 
+ 		if (this.meta.useObjectStorage) {
++			const bucket = this.meta.objectStorageBucket;
++			if (!bucket) throw new Error('Object storage bucket is not configured');
+ 		//#region ObjectStorage params
+ 			let [ext] = (name.match(/\.([a-zA-Z0-9_-]+)$/) ?? ['']);
+ 
+@@ -187,8 +191,8 @@ export class DriveService {
+ 
+ 			//#region Uploads
+ 			this.registerLogger.info(`uploading original: ${key}`);
+-			const uploads = [
+-				this.upload(key, fs.createReadStream(path), type, null, name),
++			const uploads: { key: string; role: StorageObjectRole; upload: Promise<void> }[] = [
++				{ key, role: 'original', upload: this.upload(key, 'original', fs.createReadStream(path), type, null, name) },
+ 			];
+ 
+ 			if (alts.webpublic) {
+@@ -196,7 +200,8 @@ export class DriveService {
+ 				webpublicUrl = `${ baseUrl }/${ webpublicKey }`;
+ 
+ 				this.registerLogger.info(`uploading webpublic: ${webpublicKey}`);
+-				uploads.push(this.upload(webpublicKey, alts.webpublic.data, alts.webpublic.type, alts.webpublic.ext, name));
++				uploads.push({ key: webpublicKey, role: 'webpublic',
++					upload: this.upload(webpublicKey, 'webpublic', alts.webpublic.data, alts.webpublic.type, alts.webpublic.ext, name) });
+ 			}
+ 
+ 			if (alts.thumbnail) {
+@@ -204,12 +209,10 @@ export class DriveService {
+ 				thumbnailUrl = `${ baseUrl }/${ thumbnailKey }`;
+ 
+ 				this.registerLogger.info(`uploading thumbnail: ${thumbnailKey}`);
+-				uploads.push(this.upload(thumbnailKey, alts.thumbnail.data, alts.thumbnail.type, alts.thumbnail.ext, `${name}.thumbnail`));
++				uploads.push({ key: thumbnailKey, role: 'thumbnail',
++					upload: this.upload(thumbnailKey, 'thumbnail', alts.thumbnail.data, alts.thumbnail.type, alts.thumbnail.ext, `${name}.thumbnail`) });
+ 			}
+ 
+-			await Promise.all(uploads);
+-			//#endregion
+-
+ 			file.url = url;
+ 			file.thumbnailUrl = thumbnailUrl;
+ 			file.webpublicUrl = webpublicUrl;
+@@ -223,7 +226,15 @@ export class DriveService {
+ 			file.size = size;
+ 			file.storedInternal = false;
+ 
+-			return await this.driveFilesRepository.insertOne(file);
++			return await saveObjectStorageBatch(
++				uploads,
++				() => this.driveFilesRepository.insertOne(file),
++				async key => {
++					await this.s3Service.delete(this.meta, { Bucket: bucket, Key: key });
++				},
++				(eventName, attributes) => this.registerLogger.error({ eventName, message: eventName, attributes }),
++			);
++			//#endregion
+ 		} else { // use internal storage
+ 			const accessKey = randomUUID();
+ 			const thumbnailAccessKey = 'thumbnail-' + randomUUID();
+@@ -373,7 +384,7 @@ export class DriveService {
+ 	 * Upload to ObjectStorage
+ 	 */
+ 	@bindThis
+-	private async upload(key: string, stream: fs.ReadStream | Buffer, type: string, ext?: string | null, filename?: string) {
++	private async upload(key: string, role: StorageObjectRole, stream: fs.ReadStream | Buffer, type: string, ext?: string | null, filename?: string) {
+ 		if (type === 'image/apng') type = 'image/png';
+ 		if (!FILE_TYPE_BROWSERSAFE.includes(type)) type = 'application/octet-stream';
+ 
+@@ -393,20 +404,19 @@ export class DriveService {
+ 		);
+ 		if (this.meta.objectStorageSetPublicRead) params.ACL = 'public-read';
+ 
+-		await this.s3Service.upload(this.meta, params)
+-			.then(
+-				result => {
+-					if ('Bucket' in result) { // CompleteMultipartUploadCommandOutput
+-						this.registerLogger.debug(`Uploaded: ${result.Bucket}/${result.Key} => ${result.Location}`);
+-					} else { // AbortMultipartUploadCommandOutput
+-						this.registerLogger.error(`Upload Result Aborted: key = ${key}, filename = ${filename}`);
+-					}
+-				})
+-			.catch(
+-				err => {
+-					this.registerLogger.error(`Upload Failed: key = ${key}, filename = ${filename}`, err);
+-				},
+-			);
++		try {
++			const result = await this.s3Service.upload(this.meta, params);
++			if (!('Bucket' in result)) {
++				throw new Error('Object storage upload was aborted');
++			}
++		} catch (error) {
++			this.registerLogger.error({
++				eventName: 'drive.object_storage.put_failed',
++				message: 'Object storage upload failed',
++				attributes: { operation: 'PUT', key, role, ...storageErrorFields(error) },
++			});
++			throw new Error('Object storage upload failed');
++		}
+ 	}
+ 
+ 	// Expire oldest file (without avatar or banner) of remote user
+diff --git a/packages/backend/src/core/object-storage-batch.test.ts b/packages/backend/src/core/object-storage-batch.test.ts
+new file mode 100644
+index 0000000..2992a60
+--- /dev/null
++++ b/packages/backend/src/core/object-storage-batch.test.ts
+@@ -0,0 +1,79 @@
++/*
++ * SPDX-FileCopyrightText: syuilo and misskey-project
++ * SPDX-License-Identifier: AGPL-3.0-only
++ */
++
++import { describe, expect, test, vi } from 'vitest';
++import { saveObjectStorageBatch, storageErrorFields } from './object-storage-batch.js';
++
++const keys = ['original', 'webpublic', 'thumbnail'] as const;
++const uploads = (failing?: typeof keys[number]) => keys.map(role => ({
++	key: role,
++	role,
++	upload: role === failing ? Promise.reject(new Error('PutObject failed')) : Promise.resolve(),
++}));
++
++describe('Drive object storage batch', () => {
++	test('inserts after all uploads complete', async () => {
++		const insert = vi.fn(async () => 'row');
++		const remove = vi.fn(async () => {});
++		await expect(saveObjectStorageBatch(uploads(), insert, remove, vi.fn())).resolves.toBe('row');
++		expect(insert).toHaveBeenCalledTimes(1);
++		expect(remove).not.toHaveBeenCalled();
++	});
++
++	test.each(keys)('%s failure prevents insert and only removes confirmed writes', async failing => {
++		const insert = vi.fn(async () => 'row');
++		const remove = vi.fn(async (_key: string) => {});
++		const report = vi.fn();
++		await expect(saveObjectStorageBatch(uploads(failing), insert, remove, report)).rejects.toThrow('batch failed');
++		expect(insert).not.toHaveBeenCalled();
++		expect(remove.mock.calls.flat()).toEqual(keys.filter(role => role !== failing));
++		expect(report).toHaveBeenCalledWith('drive.object_storage.put_reconcile', { operation: 'PUT', key: failing, role: failing });
++	});
++
++	test('waits for a pending PUT and preserves the key whose response may have been lost', async () => {
++		let acknowledge!: () => void;
++		const pending = new Promise<void>(resolve => { acknowledge = resolve; });
++		const remove = vi.fn(async (_key: string) => {});
++		const batch = saveObjectStorageBatch([
++			{ key: 'unknown', role: 'original', upload: Promise.reject(new Error('connection reset')) },
++			{ key: 'stored', role: 'thumbnail', upload: pending },
++		], vi.fn(), remove, vi.fn());
++		await Promise.resolve();
++		expect(remove).not.toHaveBeenCalled();
++		acknowledge();
++		await expect(batch).rejects.toThrow('batch failed');
++		expect(remove.mock.calls.flat()).toEqual(['stored']);
++	});
++
++	test('preserves all objects if insert or committed-row readback fails', async () => {
++		const insert = vi.fn(async () => { throw new Error('database disconnected'); });
++		const remove = vi.fn(async () => {});
++		const report = vi.fn();
++		await expect(saveObjectStorageBatch(uploads(), insert, remove, report)).rejects.toThrow('persistence');
++		expect(remove).not.toHaveBeenCalled();
++		expect(report).toHaveBeenCalledTimes(3);
++	});
++
++	test('records cleanup errors and continues removing confirmed siblings', async () => {
++		const remove = vi.fn(async (key: string) => {
++			if (key === 'original') throw new Error('permission denied');
++		});
++		const report = vi.fn();
++		await expect(saveObjectStorageBatch(uploads('thumbnail'), vi.fn(), remove, report)).rejects.toThrow('batch failed');
++		expect(remove.mock.calls.flat()).toEqual(['original', 'webpublic']);
++		expect(report).toHaveBeenCalledWith('drive.object_storage.cleanup_failed', expect.objectContaining({ key: 'original' }));
++	});
++
++	test('logs SDK metadata without arbitrary error text or headers', () => {
++		const result = storageErrorFields({
++			name: 'UnknownError',
++			$metadata: { httpStatusCode: 403, requestId: '123', attempts: 1, totalRetryDelay: 0 },
++			message: 'do not log',
++			cause: { code: 'ECONNRESET', message: 'do not log' },
++		});
++		expect(result).toMatchObject({ errorName: 'UnknownError', httpStatus: 403, causeCode: 'ECONNRESET', requestId: '123', attempts: 1, retryDelayMs: 0 });
++		expect(JSON.stringify(result)).not.toContain('do not log');
++	});
++});
+diff --git a/packages/backend/src/core/object-storage-batch.ts b/packages/backend/src/core/object-storage-batch.ts
+new file mode 100644
+index 0000000..02f79d1
+--- /dev/null
++++ b/packages/backend/src/core/object-storage-batch.ts
+@@ -0,0 +1,63 @@
++/*
++ * SPDX-FileCopyrightText: syuilo and misskey-project
++ * SPDX-License-Identifier: AGPL-3.0-only
++ */
++
++export type StorageObjectRole = 'original' | 'webpublic' | 'thumbnail';
++type Upload = { key: string; role: StorageObjectRole; upload: Promise<void> };
++type Report = (event: string, attributes: Readonly<Record<string, unknown>>) => void;
++
++export function storageErrorFields(error: unknown) {
++	const value = error as {
++		name?: unknown;
++		Code?: unknown;
++		code?: unknown;
++		cause?: { code?: unknown };
++		$metadata?: { httpStatusCode?: unknown; requestId?: unknown; attempts?: unknown; totalRetryDelay?: unknown };
++	} | null | undefined;
++	const token = (x: unknown) => typeof x === 'string' && /^[A-Za-z0-9_+=/-]{1,128}$/.test(x) ? x : undefined;
++	const number = (x: unknown) => typeof x === 'number' && Number.isFinite(x) ? x : undefined;
++	return {
++		errorName: token(value?.name),
++		s3Code: token(value?.Code) ?? token(value?.code),
++		causeCode: token(value?.cause?.code),
++		httpStatus: number(value?.$metadata?.httpStatusCode),
++		requestId: token(value?.$metadata?.requestId),
++		attempts: number(value?.$metadata?.attempts),
++		retryDelayMs: number(value?.$metadata?.totalRetryDelay),
++	};
++}
++
++/** Every key was freshly allocated for this save and has never been published. */
++export async function saveObjectStorageBatch<T>(
++	uploads: Upload[],
++	insert: () => Promise<T>,
++	remove: (key: string) => Promise<void>,
++	report: Report,
++): Promise<T> {
++	const results = await Promise.allSettled(uploads.map(({ upload }) => upload));
++	if (results.some(result => result.status === 'rejected')) {
++		for (const [index, { key, role }] of uploads.entries()) {
++			if (results[index].status === 'rejected') {
++				// A lost response can mean the object exists. Keep it for reconciliation.
++				report('drive.object_storage.put_reconcile', { operation: 'PUT', key, role });
++				continue;
++			}
++			try {
++				await remove(key);
++			} catch (error) {
++				report('drive.object_storage.cleanup_failed', { operation: 'DELETE', key, role, ...storageErrorFields(error) });
++			}
++		}
++		throw new Error('Drive object storage batch failed');
++	}
++	try {
++		return await insert();
++	} catch (error) {
++		// insertOne can fail while reading back a row that was already committed.
++		for (const { key, role } of uploads) {
++			report('drive.object_storage.insert_reconcile', { operation: 'DB_INSERT', key, role, ...storageErrorFields(error) });
++		}
++		throw new Error('Drive record persistence could not be confirmed');
++	}
++}
